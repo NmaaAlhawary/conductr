@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Conductr</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <script src="/wasm/genseq.js"></script>
+</head>
+<body>
+  <div id="app">
+    <header>
+      <h1>Conductr</h1>
+      <span id="status">Loading...</span>
+    </header>
+
+    <section id="transport">
+      <select id="midi-port">
+        <option value="">Select MIDI Output</option>
+      </select>
+      <button id="btn-play" disabled>Play</button>
+      <button id="btn-stop" disabled>Stop</button>
+      <label>BPM <input id="input-bpm" type="number" value="120" min="40" max="300" /></label>
+      <label>Seed <input id="input-seed" type="number" value="42" min="1" max="999999" /></label>
+    </section>
+
+    <section id="grid-container"></section>
+  </div>
+
+  <script type="module" src="/src/app.js"></script>
+</body>
+</html>
