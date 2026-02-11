@@ -1,0 +1,70 @@
+/**
+ * MidiInput — Web MIDI API input handler.
+ * Routes notes from a physical MIDI controller to engine + analyzer via callbacks.
+ */
+
+export class MidiInput {
+  constructor({ onNoteOn, onNoteOff }) {
+    this._onNoteOn = onNoteOn;
+    this._onNoteOff = onNoteOff;
+    this._access = null;
+    this._port = null;
+    this._enabled = true;
+    this._messageHandler = this._onMidiMessage.bind(this);
+  }
+
+  /** Reuse existing MIDIAccess from MidiOutput to avoid double permission request. */
+  init(existingAccess) {
+    this._access = existingAccess;
+  }
+
+  /** List available MIDI input ports. */
+  getPorts() {
+    if (!this._access) return [];
+    const ports = [];
+    for (const [id, port] of this._access.inputs) {
+      ports.push({ id, name: port.name });
+    }
+    return ports;
+  }
+
+  /** Select a MIDI input port by ID. Detaches from previous port. */
+  selectPort(id) {
+    // Detach old listener
+    if (this._port) {
+      this._port.onmidimessage = null;
+    }
+
+    if (!this._access || !id) {
+      this._port = null;
+      return;
+    }
+
+    this._port = this._access.inputs.get(id) || null;
+    if (this._port) {
+      this._port.onmidimessage = this._messageHandler;
+    }
+  }
+
+  _onMidiMessage(e) {
+    if (!this._enabled) return;
+    const [status, note, velocity] = e.data;
+    const msgType = status & 0xF0;
+
+    if (msgType === 0x90 && velocity > 0) {
+      // Note On
+      this._onNoteOn(note, velocity);
+    } else if (msgType === 0x80 || (msgType === 0x90 && velocity === 0)) {
+      // Note Off
+      this._onNoteOff(note);
+    }
+  }
+
+  enable() {
+    this._enabled = true;
+  }
+
+  disable() {
+    this._enabled = false;
+  }
+}

@@ -113,6 +113,22 @@ export class EngineBridge {
     this._module._genseq_regenerate(this._ptr, trackMask);
   }
 
+  feedNote(note, velocity) {
+    this._module._genseq_feed_note(this._ptr, note, velocity);
+  }
+
+  setSwing(amount) {
+    this._module._genseq_set_swing(this._ptr, amount);
+  }
+
+  lockPattern(trackMask) {
+    this._module._genseq_lock_pattern(this._ptr, trackMask);
+  }
+
+  unlockPattern(trackMask) {
+    this._module._genseq_unlock_pattern(this._ptr, trackMask);
+  }
+
   drumParams() {
     return this._module._genseq_drum_params(this._ptr);
   }

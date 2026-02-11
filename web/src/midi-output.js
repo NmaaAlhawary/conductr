@@ -24,6 +24,11 @@ export class MidiOutput {
     return ports;
   }
 
+  /** Expose MIDIAccess for reuse by MidiInput. */
+  get access() {
+    return this._access;
+  }
+
   selectPort(id) {
     this._port = this._access.outputs.get(id) || null;
   }
@@ -59,8 +64,8 @@ export class MidiOutput {
 
     if (!this._port) return;
 
-    // CC 123 (All Notes Off) on channels: 0 (bass/ch1), 1 (melody/ch2), 2 (harmony/ch3), 9 (drums/ch10)
-    for (const ch of [0, 1, 2, 9]) {
+    // CC 123 (All Notes Off) on channels: 0 (bass/ch1), 1 (melody/ch2), 2 (harmony/ch3), 4 (user echo/ch5), 9 (drums/ch10)
+    for (const ch of [0, 1, 2, 4, 9]) {
       this._port.send([0xB0 | ch, 123, 0]);
     }
   }

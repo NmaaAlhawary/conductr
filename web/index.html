@@ -18,13 +18,42 @@
       <select id="midi-port">
         <option value="">Select MIDI Output</option>
       </select>
+      <select id="midi-input-port">
+        <option value="">Select MIDI Input</option>
+      </select>
       <button id="btn-play" disabled>Play</button>
       <button id="btn-stop" disabled>Stop</button>
       <label>BPM <input id="input-bpm" type="number" value="120" min="40" max="300" /></label>
       <label>Seed <input id="input-seed" type="number" value="42" min="1" max="999999" /></label>
+      <label>Swing <input id="input-swing" type="range" min="0" max="127" value="0" /></label>
+      <button id="btn-lock">Lock</button>
+      <div id="input-mode">
+        <button id="btn-mode-pads" class="mode-active">Pads</button>
+        <button id="btn-mode-midi">MIDI</button>
+      </div>
     </section>
 
     <section id="grid-container"></section>
+
+    <section id="panels">
+      <div id="panel-intent" class="panel">
+        <h3>Intent</h3>
+        <p id="intent-text">No active direction</p>
+      </div>
+      <div id="panel-suggestion" class="panel">
+        <h3>Suggestion</h3>
+        <p id="suggestion-text">Play some notes to get started</p>
+      </div>
+    </section>
+
+    <section id="pad-section">
+      <div id="pad-header"><span>Input Pads</span><span class="channel-badge">Ch 5</span></div>
+      <div id="pad-container"></div>
+    </section>
+
+    <section id="command-section">
+      <input id="command-input" type="text" placeholder="Text commands (Phase 4)" disabled />
+    </section>
   </div>
 
   <script type="module" src="/src/app.js"></script>

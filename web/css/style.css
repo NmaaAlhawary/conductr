@@ -82,6 +82,53 @@ header h1 {
   width: 70px;
 }
 
+#transport input[type='range'] {
+  width: 80px;
+  accent-color: #e94560;
+}
+
+/* Lock button */
+#btn-lock {
+  min-width: 50px;
+}
+
+#btn-lock.locked {
+  background: #e94560;
+  border-color: #e94560;
+  color: #fff;
+}
+
+/* Input mode toggle */
+#input-mode {
+  display: flex;
+  gap: 0;
+}
+
+#input-mode button {
+  font-family: inherit;
+  font-size: 0.75rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid #333;
+  background: #16213e;
+  color: #888;
+  cursor: pointer;
+}
+
+#input-mode button:first-child {
+  border-radius: 4px 0 0 4px;
+}
+
+#input-mode button:last-child {
+  border-radius: 0 4px 4px 0;
+  border-left: none;
+}
+
+#input-mode button.mode-active {
+  background: #0f3460;
+  color: #e0e0e0;
+  border-color: #1a5276;
+}
+
 /* Pattern Grid */
 #grid-container {
   display: flex;
@@ -96,13 +143,20 @@ header h1 {
 }
 
 .track-label {
-  width: 60px;
+  width: 80px;
   font-size: 0.7rem;
   text-transform: uppercase;
   color: #666;
   text-align: right;
   padding-right: 8px;
   flex-shrink: 0;
+  line-height: 1.3;
+}
+
+.track-channel {
+  display: block;
+  font-size: 0.55rem;
+  color: #555;
 }
 
 .grid-cell {
@@ -134,3 +188,126 @@ header h1 {
 .grid-row:nth-child(2) .grid-cell.active { background: #0f3460; }
 .grid-row:nth-child(3) .grid-cell.active { background: #533483; }
 .grid-row:nth-child(4) .grid-cell.active { background: #1a5276; }
+
+/* Panels */
+#panels {
+  display: flex;
+  gap: 1rem;
+  margin-top: 1.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.panel {
+  flex: 1;
+  background: #16213e;
+  border: 1px solid #333;
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+}
+
+.panel h3 {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  color: #666;
+  margin-bottom: 0.4rem;
+}
+
+.panel p {
+  font-size: 0.85rem;
+  color: #aaa;
+  line-height: 1.4;
+}
+
+/* Input Pads */
+#pad-section {
+  margin-bottom: 1.5rem;
+}
+
+#pad-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  color: #666;
+}
+
+.channel-badge {
+  font-size: 0.6rem;
+  background: #16213e;
+  border: 1px solid #333;
+  border-radius: 3px;
+  padding: 0.1rem 0.35rem;
+  color: #888;
+}
+
+.pad-row {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.pad {
+  width: 52px;
+  height: 44px;
+  border-radius: 4px;
+  background: #e0e0e0;
+  border: 1px solid #ccc;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.65rem;
+  color: #333;
+  user-select: none;
+  touch-action: none;
+  transition: background 0.05s;
+}
+
+.pad-black {
+  background: #333;
+  border-color: #222;
+  color: #999;
+}
+
+.pad-active {
+  background: #e94560 !important;
+  border-color: #e94560;
+  color: #fff !important;
+}
+
+.pad-key {
+  font-size: 0.55rem;
+  color: #888;
+  margin-top: 2px;
+}
+
+.pad-black .pad-key {
+  color: #666;
+}
+
+/* Command section */
+#command-section {
+  margin-bottom: 1rem;
+}
+
+#command-input {
+  width: 100%;
+  font-family: inherit;
+  font-size: 0.85rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #333;
+  border-radius: 4px;
+  background: #16213e;
+  color: #e0e0e0;
+}
+
+#command-input:disabled {
+  opacity: 0.4;
+}
+
+#command-input::placeholder {
+  color: #555;
+}

@@ -3,6 +3,7 @@
  */
 
 const TRACK_NAMES = ['Drums', 'Bass', 'Melody', 'Harmony'];
+const TRACK_CHANNELS = ['Ch 10', 'Ch 1', 'Ch 2', 'Ch 3'];
 const STEPS = 16;
 
 let gridCells = null; // [track][step] → DOM element
@@ -17,7 +18,7 @@ export function initUI() {
 
     const label = document.createElement('span');
     label.className = 'track-label';
-    label.textContent = TRACK_NAMES[t];
+    label.innerHTML = TRACK_NAMES[t] + '<span class="track-channel">' + TRACK_CHANNELS[t] + '</span>';
     row.appendChild(label);
 
     const cells = [];
@@ -79,4 +80,36 @@ export function populatePorts(ports) {
 export function enableTransport(enabled) {
   document.getElementById('btn-play').disabled = !enabled;
   document.getElementById('btn-stop').disabled = !enabled;
+}
+
+export function populateInputPorts(ports) {
+  const select = document.getElementById('midi-input-port');
+  while (select.options.length > 1) select.remove(1);
+  for (const port of ports) {
+    const opt = document.createElement('option');
+    opt.value = port.id;
+    opt.textContent = port.name;
+    select.appendChild(opt);
+  }
+}
+
+export function setIntent(text) {
+  document.getElementById('intent-text').textContent = text;
+}
+
+export function setSuggestion(text) {
+  document.getElementById('suggestion-text').textContent = text;
+}
+
+export function setLockState(locked) {
+  const btn = document.getElementById('btn-lock');
+  btn.classList.toggle('locked', locked);
+  btn.textContent = locked ? 'Locked' : 'Lock';
+}
+
+export function setInputMode(mode) {
+  const btnPads = document.getElementById('btn-mode-pads');
+  const btnMidi = document.getElementById('btn-mode-midi');
+  btnPads.classList.toggle('mode-active', mode === 'pads');
+  btnMidi.classList.toggle('mode-active', mode === 'midi');
 }
