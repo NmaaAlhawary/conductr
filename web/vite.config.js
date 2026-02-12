@@ -1,4 +1,6 @@
-export default {
+import { defineConfig } from 'vite';
+
+export default defineConfig({
   publicDir: 'public',
   server: {
     headers: {
@@ -9,4 +11,4 @@ export default {
   worker: {
     format: 'es',
   },
-};
+});

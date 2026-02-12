@@ -6,5 +6,8 @@ web/public/wasm/genseq.wasm
 web/node_modules/
 web/dist/
 
+# Environment variables
+web/.env
+
 # OS
 .DS_Store

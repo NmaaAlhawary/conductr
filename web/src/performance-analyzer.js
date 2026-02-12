@@ -3,6 +3,8 @@
  * from player input. Fed to Opus director in Phase 4.
  */
 
+import { detectKey, NOTE_NAMES } from './scale-map.js';
+
 export class PerformanceAnalyzer {
   constructor(windowDuration = 8000) {
     this._windowMs = windowDuration;
@@ -28,6 +30,10 @@ export class PerformanceAnalyzer {
         lowest_note: 0,
         highest_note: 0,
         silence_ratio: 1,
+        detected_root: null,
+        detected_root_name: null,
+        detected_scale: null,
+        key_confidence: 0,
       };
     }
 
@@ -69,6 +75,13 @@ export class PerformanceAnalyzer {
     if (h.length > 0) coveredMs += 100;
     const silence_ratio = Math.max(0, 1 - coveredMs / this._windowMs);
 
+    // Pitch class histogram for key detection
+    const pcHistogram = new Array(12).fill(0);
+    for (let i = 0; i < h.length; i++) {
+      pcHistogram[h[i].note % 12]++;
+    }
+    const key = detectKey(pcHistogram);
+
     return {
       notes_per_second: Math.round(notes_per_second * 100) / 100,
       avg_velocity: Math.round(avg_velocity),
@@ -77,6 +90,10 @@ export class PerformanceAnalyzer {
       lowest_note: lowest,
       highest_note: highest,
       silence_ratio: Math.round(silence_ratio * 100) / 100,
+      detected_root: key ? key.root : null,
+      detected_root_name: key ? NOTE_NAMES[key.root] : null,
+      detected_scale: key ? key.scale : null,
+      key_confidence: key ? Math.round(key.confidence * 100) / 100 : 0,
     };
   }
 

@@ -1,5 +1,6 @@
 /**
- * App — Entry point. Wires engine, MIDI I/O, clock worker, input, analyzer, and UI together.
+ * App — Entry point. Wires engine, MIDI I/O, clock worker, input, analyzer,
+ * musical director, and UI together.
  */
 
 import { EngineBridge } from './engine-bridge.js';
@@ -8,19 +9,31 @@ import { MidiInput } from './midi-input.js';
 import { InputPads } from './input-pads.js';
 import { PerformanceAnalyzer } from './performance-analyzer.js';
 import { ParamInterpolator } from './param-interpolator.js';
+import { MusicalDirector } from './musical-director.js';
+import { fallbackDirector } from './fallback-director.js';
+import { getScaleMask } from './scale-map.js';
 import {
   initUI, updateGrid, updatePlayhead, setStatus, populatePorts, enableTransport,
   populateInputPorts, setIntent, setSuggestion, setLockState, setInputMode,
+  setCommandEnabled, setDirectorStatus,
 } from './ui.js';
 
 // MIDI channel map: Drums=9(ch10), Bass=0(ch1), Melody=1(ch2), Harmony=2(ch3)
 const CHANNEL_MAP = [9, 0, 1, 2];
 const USER_CHANNEL = 4; // ch5 for user input echo
 
+// Transition name → interpolation steps
+const TRANSITION_STEPS = {
+  immediate: 0,
+  gradual_2bars: 32,
+  gradual_4bars: 64,
+};
+
 const engine = new EngineBridge();
 const midi = new MidiOutput();
 const analyzer = new PerformanceAnalyzer();
 const interpolator = new ParamInterpolator();
+const director = new MusicalDirector();
 
 let clockWorker = null;
 let playing = false;
@@ -28,6 +41,11 @@ let currentBpm = 120;
 let lastBarCount = 0;
 let inputMode = 'pads'; // 'pads' or 'midi'
 let locked = false;
+let barsSinceParamChange = 0;
+let currentRoot = 0; // C
+
+// Track mute state: [drums, bass, melody, harmony]
+let trackMute = [false, false, false, false];
 
 let inputPads = null;
 let midiInput = null;
@@ -42,6 +60,66 @@ function handleNoteOn(note, velocity) {
 
 function handleNoteOff(note) {
   midi.sendNoteOff(USER_CHANNEL, note);
+}
+
+// --- Director helpers ---
+
+/** Apply a director response (from Opus or fallback) to the engine. */
+function applyDirectorResponse(response) {
+  if (!response) return;
+
+  const steps = TRANSITION_STEPS[response.transition] ?? 32;
+  interpolator.setTarget(response.params, steps);
+  barsSinceParamChange = 0;
+
+  if (response.musical_intent) setIntent(response.musical_intent);
+  if (response.suggestion) setSuggestion(response.suggestion);
+}
+
+/** Send a text command to the director. */
+async function sendCommand(text) {
+  if (!text.trim()) return;
+
+  const metrics = analyzer.analyze();
+  const input = director.buildCommandInput(text, interpolator.current, metrics);
+
+  setDirectorStatus('Thinking...');
+  let response = await director.getDirection(input);
+
+  if (!response) {
+    // Opus unavailable or pending — use fallback
+    response = fallbackDirector(metrics, interpolator.current);
+  }
+
+  setDirectorStatus('');
+  applyDirectorResponse(response);
+}
+
+/** Automatic performance-to-director call (every 4 bars). */
+function autoDirectorCall(barCount) {
+  const metrics = analyzer.analyze();
+  const input = director.buildPerformanceInput(
+    metrics, interpolator.current, barCount, barsSinceParamChange,
+  );
+
+  setDirectorStatus('Thinking...');
+
+  director.getDirection(input).then((response) => {
+    setDirectorStatus('');
+    if (response) {
+      applyDirectorResponse(response);
+    } else {
+      // Opus failed or pending — use fresh metrics for fallback
+      const freshMetrics = analyzer.analyze();
+      const fb = fallbackDirector(freshMetrics, interpolator.current);
+      applyDirectorResponse(fb);
+    }
+  }).catch(() => {
+    setDirectorStatus('');
+    const freshMetrics = analyzer.analyze();
+    const fb = fallbackDirector(freshMetrics, interpolator.current);
+    applyDirectorResponse(fb);
+  });
 }
 
 // --- Main ---
@@ -105,6 +183,9 @@ async function main() {
     swing: 0,
   });
 
+  // Enable command input
+  setCommandEnabled(true);
+
   // --- Wire UI events ---
 
   document.getElementById('midi-port').addEventListener('change', (e) => {
@@ -166,12 +247,29 @@ async function main() {
     inputPads.disable();
     midiInput.enable();
   });
+
+  // Text command input
+  const commandInput = document.getElementById('command-input');
+  const sendBtn = document.getElementById('btn-send-command');
+
+  commandInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      sendCommand(commandInput.value);
+      commandInput.value = '';
+    }
+  });
+
+  sendBtn.addEventListener('click', () => {
+    sendCommand(commandInput.value);
+    commandInput.value = '';
+  });
 }
 
 function startPlayback() {
   if (playing) return;
   playing = true;
   lastBarCount = 0;
+  barsSinceParamChange = 0;
 
   engine.setBpm(currentBpm);
   engine.start();
@@ -207,8 +305,12 @@ function onClockTick() {
   // Convert step duration to ms: one 16th note = 60000 / bpm / 4
   const stepMs = 60000 / currentBpm / 4;
 
-  // Send MIDI for each event
+  // Send MIDI for each event, respecting track mute
   for (const ev of events) {
+    // Map channel to track index for mute check
+    const trackIdx = CHANNEL_MAP.indexOf(ev.channel);
+    if (trackIdx !== -1 && trackMute[trackIdx]) continue;
+
     midi.sendNoteOn(ev.channel, ev.note, ev.velocity);
     const durationMs = Math.max(ev.duration * stepMs, stepMs * 0.8);
     midi.scheduleNoteOff(ev.channel, ev.note, durationMs);
@@ -226,12 +328,12 @@ function onClockTick() {
   // Refresh grid patterns at bar boundaries
   if (barCount !== lastBarCount) {
     lastBarCount = barCount;
+    barsSinceParamChange++;
     refreshAllGrids();
 
-    // Log analyzer output every 4 bars (Phase 4 will send to Opus)
+    // Every 4 bars: send performance data to director
     if (barCount % 4 === 0) {
-      const metrics = analyzer.analyze();
-      console.log('[Analyzer] bar', barCount, metrics);
+      autoDirectorCall(barCount);
     }
   }
 }
@@ -258,15 +360,59 @@ function applyParamsToEngine(params) {
     if (params.bass_density !== undefined) m.HEAPU8[bassPtr + 2] = Math.round(params.bass_density);
   }
 
-  // Drums: ptr+25=density (4 layers * 6 bytes + num_layers)
+  // Drums: individual layer params + global density
   const drumPtr = engine.drumParams();
   if (drumPtr) {
     if (params.drum_density !== undefined) m.HEAPU8[drumPtr + 25] = Math.round(params.drum_density);
+    // Layer 0 (kick, note=36): ptr+1=hits, ptr+3=rotation
+    if (params.drum_kick_hits !== undefined) m.HEAPU8[drumPtr + 1] = Math.round(params.drum_kick_hits);
+    if (params.drum_kick_rotation !== undefined) m.HEAPU8[drumPtr + 3] = Math.round(params.drum_kick_rotation);
+    // Layer 1 (snare, note=38): ptr+7=hits, ptr+9=rotation
+    if (params.drum_snare_hits !== undefined) m.HEAPU8[drumPtr + 7] = Math.round(params.drum_snare_hits);
+    if (params.drum_snare_rotation !== undefined) m.HEAPU8[drumPtr + 9] = Math.round(params.drum_snare_rotation);
+    // Layer 2 (hat, note=42): ptr+13=hits, ptr+15=rotation
+    if (params.drum_hat_hits !== undefined) m.HEAPU8[drumPtr + 13] = Math.round(params.drum_hat_hits);
+    if (params.drum_hat_rotation !== undefined) m.HEAPU8[drumPtr + 15] = Math.round(params.drum_hat_rotation);
+  }
+
+  // Harmony: ptr+0=interval, +1=mode, +2=thin_rhythm
+  const harmPtr = engine.harmonyParams();
+  if (harmPtr) {
+    if (params.harmony_interval !== undefined) m.HEAPU8[harmPtr] = Math.round(params.harmony_interval);
+    if (params.harmony_mode !== undefined) m.HEAPU8[harmPtr + 1] = params.harmony_mode === 'below' ? 1 : 0;
+    if (params.harmony_thin !== undefined) m.HEAPU8[harmPtr + 2] = params.harmony_thin ? 1 : 0;
   }
 
   // Swing
   if (params.swing !== undefined) {
     engine.setSwing(Math.round(params.swing));
+  }
+
+  // Root
+  if (params.root !== undefined && typeof params.root === 'number') {
+    currentRoot = params.root;
+  }
+
+  // Scale (and/or root change)
+  if (params.scale !== undefined) {
+    const mask = getScaleMask(params.scale);
+    if (mask !== undefined) {
+      engine.setScale(currentRoot, mask);
+    }
+  } else if (params.root !== undefined) {
+    // Root changed but scale name didn't — re-apply current scale at new root
+    const currentScale = interpolator.current.scale;
+    if (currentScale) {
+      const mask = getScaleMask(currentScale);
+      if (mask !== undefined) {
+        engine.setScale(currentRoot, mask);
+      }
+    }
+  }
+
+  // Track mute (stored as module-level state, applied in onClockTick)
+  if (params.track_mute !== undefined && Array.isArray(params.track_mute)) {
+    trackMute = params.track_mute;
   }
 
   // Regenerate all tracks with new params

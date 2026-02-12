@@ -291,10 +291,12 @@ header h1 {
 /* Command section */
 #command-section {
   margin-bottom: 1rem;
+  display: flex;
+  gap: 0.5rem;
 }
 
 #command-input {
-  width: 100%;
+  flex: 1;
   font-family: inherit;
   font-size: 0.85rem;
   padding: 0.5rem 0.75rem;
@@ -310,4 +312,44 @@ header h1 {
 
 #command-input::placeholder {
   color: #555;
+}
+
+#btn-send-command {
+  font-family: inherit;
+  font-size: 0.85rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid #333;
+  border-radius: 4px;
+  background: #16213e;
+  color: #e0e0e0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+#btn-send-command:hover:not(:disabled) {
+  background: #0f3460;
+}
+
+#btn-send-command:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Director status indicator */
+#director-status {
+  font-size: 0.6rem;
+  color: #888;
+  margin-left: 0.4rem;
+  font-weight: normal;
+  text-transform: none;
+}
+
+#director-status.thinking {
+  color: #e94560;
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
 }

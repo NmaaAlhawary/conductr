@@ -113,3 +113,20 @@ export function setInputMode(mode) {
   btnPads.classList.toggle('mode-active', mode === 'pads');
   btnMidi.classList.toggle('mode-active', mode === 'midi');
 }
+
+export function setCommandEnabled(enabled) {
+  const input = document.getElementById('command-input');
+  const btn = document.getElementById('btn-send-command');
+  input.disabled = !enabled;
+  if (btn) btn.disabled = !enabled;
+  if (enabled) {
+    input.placeholder = 'Tell the band what to play...';
+  }
+}
+
+export function setDirectorStatus(status) {
+  const el = document.getElementById('director-status');
+  if (!el) return;
+  el.textContent = status;
+  el.classList.toggle('thinking', status === 'Thinking...');
+}
