@@ -21,12 +21,23 @@
       <select id="midi-input-port">
         <option value="">Select MIDI Input</option>
       </select>
+      <select id="midi-clock-port" style="display:none">
+        <option value="">Clock In</option>
+      </select>
       <button id="btn-play" disabled>Play</button>
       <button id="btn-stop" disabled>Stop</button>
       <label>BPM <input id="input-bpm" type="number" value="120" min="40" max="300" /></label>
       <label>Seed <input id="input-seed" type="number" value="42" min="1" max="999999" /></label>
       <label>Swing <input id="input-swing" type="range" min="0" max="127" value="0" /></label>
       <button id="btn-lock">Lock</button>
+      <label>Sync
+        <select id="sync-mode">
+          <option value="internal" selected>Internal</option>
+          <option value="auto">Auto</option>
+          <option value="external">External</option>
+        </select>
+      </label>
+      <span id="sync-indicator" title="Clock source"></span>
       <div id="input-mode">
         <button id="btn-mode-pads" class="mode-active">Pads</button>
         <button id="btn-mode-midi">MIDI</button>

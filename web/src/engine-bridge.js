@@ -97,6 +97,14 @@ export class EngineBridge {
     this._module._genseq_stop(this._ptr);
   }
 
+  continue() {
+    this._module._genseq_continue(this._ptr);
+  }
+
+  setPosition(step, bar) {
+    this._module._genseq_set_position(this._ptr, step, bar);
+  }
+
   setBpm(bpm) {
     this._module._genseq_set_bpm(this._ptr, bpm);
   }

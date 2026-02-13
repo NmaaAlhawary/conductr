@@ -48,7 +48,7 @@ WASM_EXPORTS := '[\
 	"_genseq_set_bpm","_genseq_set_time_signature","_genseq_set_swing",\
 	"_genseq_set_scale","_genseq_set_chord",\
 	"_genseq_feed_note","_genseq_feed_chord",\
-	"_genseq_start","_genseq_stop",\
+	"_genseq_start","_genseq_stop","_genseq_continue","_genseq_set_position",\
 	"_genseq_tick",\
 	"_genseq_get_events","_genseq_get_track_event",\
 	"_genseq_drum_params","_genseq_bass_params",\

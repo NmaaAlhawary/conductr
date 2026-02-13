@@ -267,6 +267,63 @@ static int test_get_track_event(void)
     return 0;
 }
 
+static int test_continue_preserves_position(void)
+{
+    Genseq seq;
+    int s;
+    uint8_t step_before, bar_before;
+
+    genseq_init(&seq, 42);
+    genseq_start(&seq);
+
+    /* Run 20 steps (into second bar) */
+    for (s = 0; s < 20; s++) {
+        genseq_tick(&seq);
+    }
+
+    step_before = seq.context.step;
+    bar_before = seq.context.bar_count;
+
+    genseq_stop(&seq);
+    ASSERT_EQ(genseq_tick(&seq), 0, "stopped returns 0");
+
+    /* Continue should resume without resetting position */
+    genseq_continue(&seq);
+    ASSERT_EQ(seq.running, 1, "continue sets running");
+
+    genseq_tick(&seq);
+    /* Step should advance from where it was, not reset to 0 */
+    ASSERT_EQ(seq.context.step, (step_before + 1) % seq.context.steps_per_bar,
+              "continue preserves step position");
+    /* bar_count should be same or incremented by 1 if we wrapped */
+    ASSERT(seq.context.bar_count >= bar_before,
+           "continue preserves bar count");
+    return 0;
+}
+
+static int test_set_position(void)
+{
+    Genseq seq;
+
+    genseq_init(&seq, 42);
+    genseq_start(&seq);
+
+    /* Set position to step 8, bar 5 */
+    genseq_set_position(&seq, 8, 5);
+    ASSERT_EQ(seq.context.bar_count, 5, "set_position sets bar");
+
+    /* Next tick should land on step 8 */
+    genseq_tick(&seq);
+    ASSERT_EQ(seq.context.step, 8, "set_position followed by tick lands on target step");
+
+    /* Set position to step 0 — should wrap via steps_per_bar-1 */
+    genseq_set_position(&seq, 0, 10);
+    genseq_tick(&seq);
+    ASSERT_EQ(seq.context.step, 0, "set_position step 0 works correctly");
+    ASSERT_EQ(seq.context.bar_count, 11, "set_position step 0 increments bar on tick");
+    return 0;
+}
+
 int main(void)
 {
     int fail = 0;
@@ -281,6 +338,8 @@ int main(void)
     fail |= test_scale_change_triggers_regen();
     fail |= test_determinism();
     fail |= test_get_track_event();
+    fail |= test_continue_preserves_position();
+    fail |= test_set_position();
 
     printf("Integration: %d/%d passed\n", tests_passed, tests_run);
     return fail ? 1 : 0;

@@ -153,6 +153,34 @@ export function showToast(message, type = 'info', duration = 4000) {
   }, duration);
 }
 
+export function populateClockPorts(ports) {
+  const select = document.getElementById('midi-clock-port');
+  while (select.options.length > 1) select.remove(1);
+  for (const port of ports) {
+    const opt = document.createElement('option');
+    opt.value = port.id;
+    opt.textContent = port.name;
+    select.appendChild(opt);
+  }
+}
+
+export function showClockPort(visible) {
+  const el = document.getElementById('midi-clock-port');
+  if (el) el.style.display = visible ? '' : 'none';
+}
+
+// --- Sync indicator ---
+
+/** Set sync indicator state: 'off' | 'internal' | 'external' | 'waiting' | 'fallback' */
+export function setSyncIndicator(state) {
+  const el = document.getElementById('sync-indicator');
+  if (!el) return;
+  el.className = '';
+  if (state && state !== 'off') {
+    el.classList.add('sync-' + state);
+  }
+}
+
 // --- Voice UI helpers ---
 
 export function setVoiceState(state) {

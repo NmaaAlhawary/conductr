@@ -27,6 +27,7 @@ Web MIDI requires HTTPS or localhost.
 | `src/fallback-director.js` | Rule-based director for when Opus API is unavailable. Energy/silence/range mapping |
 | `src/input-pads.js` | Virtual pads + keyboard input. Z-M = lower octave, Q-P = upper octave |
 | `src/input-voice.js` | Web Speech API for voice commands, text input box |
+| `src/midi-clock.js` | MIDI clock slave. Counts 0xF8 ticks (6 per step), BPM estimation, Start/Stop/Continue, Song Position Pointer, auto-detect with timeout |
 | `src/clock-worker.js` | Web Worker tick clock. NOT setInterval on main thread — critical for MIDI timing |
 | `src/ui.js` | DOM updates: pattern grid (4x16), playhead, Opus intent/suggestion display, controls |
 | `css/style.css` | All styles |
@@ -37,6 +38,16 @@ Web MIDI requires HTTPS or localhost.
 ## Timing Architecture
 
 The tick clock runs in a **Web Worker** (`clock-worker.js`), not `setInterval` on the main thread. The worker posts `tick` messages; the main thread calls `engine.tick()` and sends MIDI. This is essential for reliable MIDI timing.
+
+## MIDI Clock Sync
+
+Three sync modes via the Sync dropdown:
+
+- **Internal** — Web Worker clock only (default, no external clock processing)
+- **Auto** — Starts with internal clock; auto-switches to external when MIDI clock (0xF8) detected; falls back to internal if clock lost (2s timeout)
+- **External** — Waits for DAW Start (0xFA) message; follows external clock exclusively
+
+`midi-clock.js` counts incoming 0xF8 ticks (6 per 16th-note step at 24 PPQN), estimates BPM from a rolling 24-tick window, and handles Start/Stop/Continue/Song Position Pointer. The engine's `genseq_continue()` resumes without resetting position (for MIDI Continue), and `genseq_set_position()` sets step/bar (for Song Position Pointer).
 
 ## Engine Bridge
 

@@ -72,7 +72,7 @@ Double-buffered: generators write to `next_patterns[]`. At bar boundary (step ==
 **Lifecycle:** `genseq_init`, `genseq_reset`
 **Config:** `genseq_set_bpm`, `genseq_set_time_signature`, `genseq_set_swing`, `genseq_set_scale`, `genseq_set_chord`
 **Input:** `genseq_feed_note`, `genseq_feed_chord`
-**Transport:** `genseq_start`, `genseq_stop`
+**Transport:** `genseq_start`, `genseq_stop`, `genseq_continue` (resume without reset), `genseq_set_position` (set step + bar for Song Position Pointer)
 **Tick:** `genseq_tick` — returns event count
 **Output:** `genseq_get_events`, `genseq_get_track_event`
 **Params:** `genseq_drum_params`, `genseq_bass_params`, `genseq_melody_params`, `genseq_harmony_params` — return mutable pointers
@@ -85,7 +85,7 @@ Double-buffered: generators write to `next_patterns[]`. At bar boundary (step ==
 | `test_euclidean.c` | Euclidean rhythm generation, known patterns (tresillo, cinquillo, 4-on-floor) |
 | `test_scale.c` | Scale degree ↔ MIDI conversion, quantize-to-scale, chord-tone snap |
 | `test_generators.c` | Per-track generator output correctness, parameter ranges |
-| `test_integration.c` | Full tick loop, multi-track output, pattern regeneration, double-buffer swap |
+| `test_integration.c` | Full tick loop, multi-track output, pattern regeneration, double-buffer swap, continue/position |
 
 ## Reference
 

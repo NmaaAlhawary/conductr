@@ -6,6 +6,7 @@
 import { EngineBridge } from './engine-bridge.js';
 import { MidiOutput } from './midi-output.js';
 import { MidiInput } from './midi-input.js';
+import { MidiClock } from './midi-clock.js';
 import { InputPads } from './input-pads.js';
 import { InputVoice } from './input-voice.js';
 import { PerformanceAnalyzer } from './performance-analyzer.js';
@@ -17,7 +18,8 @@ import {
   initUI, updateGrid, updatePlayhead, setStatus, populatePorts, enableTransport,
   populateInputPorts, setIntent, setSuggestion, setLockState, setInputMode,
   setCommandEnabled, setDirectorStatus, initToasts, showToast,
-  setVoiceState, setVoiceTranscript, setVoiceEnabled,
+  setVoiceState, setVoiceTranscript, setVoiceEnabled, setSyncIndicator,
+  populateClockPorts, showClockPort,
 } from './ui.js';
 
 // MIDI channel map: Drums=9(ch10), Bass=0(ch1), Melody=1(ch2), Harmony=2(ch3)
@@ -46,12 +48,18 @@ let locked = false;
 let barsSinceParamChange = 0;
 let currentRoot = 0; // C
 
+// Sync mode state
+let syncMode = 'internal'; // 'internal' | 'auto' | 'external'
+let externalClockActive = false;
+
 // Track mute state: [drums, bass, melody, harmony]
 let trackMute = [false, false, false, false];
 
 let inputPads = null;
 let midiInput = null;
 let inputVoice = null;
+let midiClock = null;
+let clockPort = null; // dedicated MIDI input port for clock/sync messages
 
 // --- Note routing callbacks ---
 
@@ -126,6 +134,128 @@ function autoDirectorCall(barCount) {
   });
 }
 
+// --- Internal clock helpers ---
+
+function startInternalClock() {
+  if (clockWorker) return;
+  clockWorker = new Worker(new URL('./clock-worker.js', import.meta.url));
+  clockWorker.onmessage = onClockTick;
+  clockWorker.onerror = () => {
+    showToast('Clock worker error — playback stopped', 'error');
+    stopPlayback();
+  };
+  clockWorker.postMessage({ type: 'start', bpm: currentBpm });
+}
+
+function stopInternalClock() {
+  if (!clockWorker) return;
+  clockWorker.postMessage({ type: 'stop' });
+  clockWorker.terminate();
+  clockWorker = null;
+}
+
+// --- Clock port management ---
+
+function selectClockPort(id) {
+  // Detach from previous port
+  if (clockPort) {
+    clockPort.onmidimessage = null;
+    clockPort = null;
+  }
+
+  if (!midi.access || !id) return;
+
+  clockPort = midi.access.inputs.get(id) || null;
+  if (clockPort) {
+    clockPort.onmidimessage = (e) => {
+      if (syncMode !== 'internal') midiClock.handleMessage(e);
+    };
+  }
+}
+
+// --- External clock callbacks ---
+
+function onExternalStep() {
+  // Same tick processing as internal clock
+  onClockTick();
+}
+
+function onExternalStart() {
+  engine.start();
+  stopInternalClock();
+  externalClockActive = true;
+  setSyncIndicator('external');
+  playing = true;
+  lastBarCount = 0;
+  barsSinceParamChange = 0;
+  setStatus('Playing (ext)');
+}
+
+function onExternalStop() {
+  engine.stop();
+  midi.allNotesOff();
+  externalClockActive = false;
+  updatePlayhead(-1);
+  playing = false;
+  if (syncMode === 'auto') {
+    setSyncIndicator('waiting');
+  }
+  setStatus('Stopped (ext)');
+}
+
+function onExternalContinue() {
+  engine.continue();
+  externalClockActive = true;
+  setSyncIndicator('external');
+  playing = true;
+  setStatus('Playing (ext)');
+}
+
+function onExternalBpmChange(bpm) {
+  currentBpm = bpm;
+  engine.setBpm(bpm);
+  const bpmInput = document.getElementById('input-bpm');
+  bpmInput.value = bpm;
+  bpmInput.readOnly = true;
+}
+
+function onExternalPositionChange(step, bar) {
+  engine.setPosition(step, bar);
+}
+
+function onExternalClockDetected() {
+  externalClockActive = true;
+  stopInternalClock();
+  setSyncIndicator('external');
+
+  // If DAW is already playing (clock ticks arrive without a preceding Start message),
+  // auto-start the engine so we don't silently ignore ticks
+  if (!playing) {
+    engine.setBpm(currentBpm);
+    engine.start();
+    playing = true;
+    lastBarCount = 0;
+    barsSinceParamChange = 0;
+    setStatus('Playing (ext)');
+  }
+
+  if (syncMode === 'auto') {
+    showToast('External MIDI clock detected', 'info');
+  }
+}
+
+function onExternalClockLost() {
+  externalClockActive = false;
+  if (syncMode === 'auto' && playing) {
+    // Fallback to internal clock
+    startInternalClock();
+    setSyncIndicator('fallback');
+    showToast('External clock lost — using internal fallback', 'info');
+  } else {
+    setSyncIndicator(syncMode === 'external' ? 'waiting' : 'off');
+  }
+}
+
 // --- Main ---
 
 async function main() {
@@ -170,12 +300,28 @@ async function main() {
   inputPads.buildUI(document.getElementById('pad-container'));
   inputPads.attachKeyboard();
 
-  // Init MIDI input (reuses MIDIAccess from output)
-  midiInput = new MidiInput({ onNoteOn: handleNoteOn, onNoteOff: handleNoteOff });
+  // Init MIDI clock
+  midiClock = new MidiClock({
+    onStep: onExternalStep,
+    onStart: onExternalStart,
+    onStop: onExternalStop,
+    onContinue: onExternalContinue,
+    onBpmChange: onExternalBpmChange,
+    onPositionChange: onExternalPositionChange,
+    onClockDetected: onExternalClockDetected,
+    onClockLost: onExternalClockLost,
+  });
+
+  // Init MIDI input for notes (reuses MIDIAccess from output)
+  midiInput = new MidiInput({
+    onNoteOn: handleNoteOn,
+    onNoteOff: handleNoteOff,
+  });
   if (midi.access) {
     midiInput.init(midi.access);
     const inputPorts = midiInput.getPorts();
     populateInputPorts(inputPorts);
+    populateClockPorts(inputPorts);
   }
   midiInput.disable(); // pads mode is default
 
@@ -221,8 +367,44 @@ async function main() {
     midiInput.selectPort(e.target.value);
   });
 
+  document.getElementById('midi-clock-port').addEventListener('change', (e) => {
+    selectClockPort(e.target.value);
+  });
+
   document.getElementById('btn-play').addEventListener('click', startPlayback);
   document.getElementById('btn-stop').addEventListener('click', stopPlayback);
+
+  // Sync mode selector
+  document.getElementById('sync-mode').addEventListener('change', (e) => {
+    const prev = syncMode;
+    syncMode = e.target.value;
+
+    if (playing) {
+      stopPlayback();
+    }
+
+    // Disable previous clock listener
+    if (prev !== 'internal') {
+      midiClock.disable();
+    }
+
+    if (syncMode === 'external' || syncMode === 'auto') {
+      // Show clock port selector so user can pick the DAW's MIDI source
+      showClockPort(true);
+      if (syncMode === 'external') {
+        midiClock.enable();
+        setSyncIndicator('waiting');
+        setStatus('Waiting for external clock...');
+      } else {
+        setSyncIndicator('off');
+        setStatus('Ready');
+      }
+    } else {
+      showClockPort(false);
+      setSyncIndicator('off');
+      setStatus('Ready');
+    }
+  });
 
   document.getElementById('input-bpm').addEventListener('change', (e) => {
     currentBpm = parseInt(e.target.value) || 120;
@@ -297,38 +479,55 @@ async function main() {
 
 function startPlayback() {
   if (playing) return;
-  playing = true;
   lastBarCount = 0;
   barsSinceParamChange = 0;
-
   engine.setBpm(currentBpm);
+
+  if (syncMode === 'external') {
+    // Clock listener is already enabled from dropdown change.
+    // Ensure it's enabled in case user clicks Play before changing dropdown.
+    midiClock.enable();
+    setSyncIndicator('waiting');
+    setStatus('Waiting for external clock...');
+    // Don't set playing=true yet — onExternalClockDetected/onExternalStart will do that
+    return;
+  }
+
+  if (syncMode === 'auto') {
+    // Start internal clock immediately + enable external clock detection
+    midiClock.enable();
+    engine.start();
+    startInternalClock();
+    playing = true;
+    setSyncIndicator('internal');
+    setStatus('Playing');
+    return;
+  }
+
+  // Internal mode
   engine.start();
-
-  clockWorker = new Worker(new URL('./clock-worker.js', import.meta.url));
-  clockWorker.onmessage = onClockTick;
-  clockWorker.onerror = (err) => {
-    showToast('Clock worker error — playback stopped', 'error');
-    stopPlayback();
-  };
-  clockWorker.postMessage({ type: 'start', bpm: currentBpm });
-
+  startInternalClock();
+  playing = true;
+  setSyncIndicator('internal');
   setStatus('Playing');
 }
 
 function stopPlayback() {
-  if (!playing) return;
+  // Allow stop even if not playing (to clean up waiting state)
   playing = false;
+  externalClockActive = false;
 
-  if (clockWorker) {
-    clockWorker.postMessage({ type: 'stop' });
-    clockWorker.terminate();
-    clockWorker = null;
-  }
+  stopInternalClock();
+  midiClock.disable();
 
   engine.stop();
   midi.allNotesOff();
   updatePlayhead(-1);
+  setSyncIndicator('off');
   setStatus('Stopped');
+
+  // Restore BPM input editability
+  document.getElementById('input-bpm').readOnly = false;
 }
 
 function onClockTick() {

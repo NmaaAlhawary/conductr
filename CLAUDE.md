@@ -39,6 +39,16 @@ Two independent packages, no top-level build orchestrator:
 4. **AI Director** — Opus integration, text commands, fallback director
 5. **Voice Control & Polish** — Speech API, error handling, docs
 
+## MIDI Clock Sync
+
+Conductr can slave to an external MIDI clock (e.g., from a DAW). Three sync modes:
+
+- **Internal** — Web Worker clock (default)
+- **Auto** — Internal clock + auto-detect external; switches on first 0xF8, falls back if clock lost
+- **External** — Waits for DAW transport; follows external clock exclusively
+
+Key MIDI messages handled: Clock (0xF8), Start (0xFA), Stop (0xFC), Continue (0xFB), Song Position Pointer (0xF2). 24 PPQN standard, 6 ticks per sixteenth-note step.
+
 ## Key References
 
 - `docs/overview.md` — Full design doc (architecture, algorithms, API, schemas)

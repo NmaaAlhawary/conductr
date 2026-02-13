@@ -139,6 +139,20 @@ GENSEQ_EXPORT void genseq_stop(Genseq *seq)
     seq->running = 0;
 }
 
+GENSEQ_EXPORT void genseq_continue(Genseq *seq)
+{
+    seq->running = 1;
+}
+
+GENSEQ_EXPORT void genseq_set_position(Genseq *seq, uint8_t step, uint16_t bar)
+{
+    /* Set step-1 so next tick processes the desired step */
+    seq->context.step = (step == 0)
+        ? seq->context.steps_per_bar - 1
+        : step - 1;
+    seq->context.bar_count = bar;
+}
+
 GENSEQ_EXPORT uint8_t genseq_tick(Genseq *seq)
 {
     uint8_t i;

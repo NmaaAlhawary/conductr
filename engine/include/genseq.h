@@ -196,6 +196,8 @@ GENSEQ_EXPORT void    genseq_feed_chord(Genseq *seq, const uint8_t *notes,
 
 GENSEQ_EXPORT void    genseq_start(Genseq *seq);
 GENSEQ_EXPORT void    genseq_stop(Genseq *seq);
+GENSEQ_EXPORT void    genseq_continue(Genseq *seq);
+GENSEQ_EXPORT void    genseq_set_position(Genseq *seq, uint8_t step, uint16_t bar);
 
 GENSEQ_EXPORT uint8_t genseq_tick(Genseq *seq);
 

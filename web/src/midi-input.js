@@ -4,9 +4,10 @@
  */
 
 export class MidiInput {
-  constructor({ onNoteOn, onNoteOff }) {
+  constructor({ onNoteOn, onNoteOff, onRawMessage }) {
     this._onNoteOn = onNoteOn;
     this._onNoteOff = onNoteOff;
+    this._onRawMessage = onRawMessage || null;
     this._access = null;
     this._port = null;
     this._enabled = true;
@@ -47,6 +48,9 @@ export class MidiInput {
   }
 
   _onMidiMessage(e) {
+    // Forward raw message first (for clock module) — always, even when disabled
+    if (this._onRawMessage) this._onRawMessage(e);
+
     if (!this._enabled) return;
     const [status, note, velocity] = e.data;
     const msgType = status & 0xF0;

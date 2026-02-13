@@ -129,6 +129,33 @@ header h1 {
   border-color: #1a5276;
 }
 
+/* Sync indicator */
+#sync-indicator {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #555;
+  vertical-align: middle;
+}
+
+#sync-indicator.sync-internal {
+  background: #3498db;
+}
+
+#sync-indicator.sync-external {
+  background: #2ecc71;
+}
+
+#sync-indicator.sync-waiting {
+  background: #f1c40f;
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+#sync-indicator.sync-fallback {
+  background: #e67e22;
+}
+
 /* Pattern Grid */
 #grid-container {
   display: flex;
