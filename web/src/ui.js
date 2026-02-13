@@ -130,3 +130,45 @@ export function setDirectorStatus(status) {
   el.textContent = status;
   el.classList.toggle('thinking', status === 'Thinking...');
 }
+
+// --- Toast system ---
+
+let toastContainer = null;
+
+export function initToasts() {
+  toastContainer = document.createElement('div');
+  toastContainer.id = 'toast-container';
+  document.body.appendChild(toastContainer);
+}
+
+export function showToast(message, type = 'info', duration = 4000) {
+  if (!toastContainer) return;
+  const toast = document.createElement('div');
+  toast.className = `toast toast-${type}`;
+  toast.textContent = message;
+  toastContainer.appendChild(toast);
+  setTimeout(() => {
+    toast.classList.add('toast-exit');
+    toast.addEventListener('animationend', () => toast.remove());
+  }, duration);
+}
+
+// --- Voice UI helpers ---
+
+export function setVoiceState(state) {
+  const btn = document.getElementById('btn-voice');
+  if (!btn) return;
+  btn.classList.toggle('listening', state === 'listening');
+}
+
+export function setVoiceTranscript(text) {
+  const el = document.getElementById('voice-transcript');
+  if (!el) return;
+  el.textContent = text;
+}
+
+export function setVoiceEnabled(enabled) {
+  const btn = document.getElementById('btn-voice');
+  if (!btn) return;
+  btn.disabled = !enabled;
+}

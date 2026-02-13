@@ -52,9 +52,16 @@
     </section>
 
     <section id="command-section">
+      <button id="btn-voice" disabled title="Push to talk">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M8 1a2.5 2.5 0 0 0-2.5 2.5v4a2.5 2.5 0 0 0 5 0v-4A2.5 2.5 0 0 0 8 1Z" fill="currentColor"/>
+          <path d="M4 7a.5.5 0 0 0-1 0 5 5 0 0 0 4.5 4.975V14H6a.5.5 0 0 0 0 1h4a.5.5 0 0 0 0-1H8.5v-2.025A5 5 0 0 0 13 7a.5.5 0 0 0-1 0 4 4 0 0 1-8 0Z" fill="currentColor"/>
+        </svg>
+      </button>
       <input id="command-input" type="text" placeholder="Tell the band what to play..." disabled />
       <button id="btn-send-command" disabled>Send</button>
     </section>
+    <div id="voice-transcript"></div>
   </div>
 
   <script type="module" src="/src/app.js"></script>

@@ -7,6 +7,7 @@ import { EngineBridge } from './engine-bridge.js';
 import { MidiOutput } from './midi-output.js';
 import { MidiInput } from './midi-input.js';
 import { InputPads } from './input-pads.js';
+import { InputVoice } from './input-voice.js';
 import { PerformanceAnalyzer } from './performance-analyzer.js';
 import { ParamInterpolator } from './param-interpolator.js';
 import { MusicalDirector } from './musical-director.js';
@@ -15,7 +16,8 @@ import { getScaleMask } from './scale-map.js';
 import {
   initUI, updateGrid, updatePlayhead, setStatus, populatePorts, enableTransport,
   populateInputPorts, setIntent, setSuggestion, setLockState, setInputMode,
-  setCommandEnabled, setDirectorStatus,
+  setCommandEnabled, setDirectorStatus, initToasts, showToast,
+  setVoiceState, setVoiceTranscript, setVoiceEnabled,
 } from './ui.js';
 
 // MIDI channel map: Drums=9(ch10), Bass=0(ch1), Melody=1(ch2), Harmony=2(ch3)
@@ -49,6 +51,7 @@ let trackMute = [false, false, false, false];
 
 let inputPads = null;
 let midiInput = null;
+let inputVoice = null;
 
 // --- Note routing callbacks ---
 
@@ -89,6 +92,7 @@ async function sendCommand(text) {
   if (!response) {
     // Opus unavailable or pending — use fallback
     response = fallbackDirector(metrics, interpolator.current);
+    showToast('Using fallback director', 'info');
   }
 
   setDirectorStatus('');
@@ -126,6 +130,7 @@ function autoDirectorCall(barCount) {
 
 async function main() {
   initUI();
+  initToasts();
   setStatus('Initializing...');
 
   // Init MIDI output
@@ -135,9 +140,12 @@ async function main() {
     if (ports.length > 0) {
       midi.selectPort(ports[0].id);
       document.getElementById('midi-port').value = ports[0].id;
+    } else {
+      showToast('No MIDI output ports found. Connect a MIDI device or virtual port.', 'info', 6000);
     }
   } catch (err) {
     setStatus('MIDI not available: ' + err.message);
+    showToast('MIDI init failed: ' + err.message, 'error');
     console.error('MIDI init failed:', err);
   }
 
@@ -149,6 +157,7 @@ async function main() {
     enableTransport(true);
   } catch (err) {
     setStatus('WASM load failed: ' + err.message);
+    showToast('Engine failed to load: ' + err.message, 'error');
     console.error('Engine init failed:', err);
     return;
   }
@@ -185,6 +194,22 @@ async function main() {
 
   // Enable command input
   setCommandEnabled(true);
+
+  // Init voice input
+  if (InputVoice.isSupported()) {
+    inputVoice = new InputVoice({
+      onCommand: (text) => {
+        setVoiceTranscript('');
+        sendCommand(text);
+      },
+      onTranscript: (text) => setVoiceTranscript(text),
+      onStateChange: (state) => setVoiceState(state),
+      onError: (message) => showToast(message, 'error'),
+    });
+    setVoiceEnabled(true);
+  } else {
+    document.getElementById('btn-voice').style.display = 'none';
+  }
 
   // --- Wire UI events ---
 
@@ -263,6 +288,11 @@ async function main() {
     sendCommand(commandInput.value);
     commandInput.value = '';
   });
+
+  // Voice button
+  document.getElementById('btn-voice').addEventListener('click', () => {
+    if (inputVoice) inputVoice.startListening();
+  });
 }
 
 function startPlayback() {
@@ -276,6 +306,10 @@ function startPlayback() {
 
   clockWorker = new Worker(new URL('./clock-worker.js', import.meta.url));
   clockWorker.onmessage = onClockTick;
+  clockWorker.onerror = (err) => {
+    showToast('Clock worker error — playback stopped', 'error');
+    stopPlayback();
+  };
   clockWorker.postMessage({ type: 'start', bpm: currentBpm });
 
   setStatus('Playing');
