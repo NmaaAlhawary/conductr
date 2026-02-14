@@ -22,6 +22,8 @@ import {
   setVoiceState, setVoiceTranscript, setVoiceEnabled, setSyncIndicator,
   populateClockPorts, showClockPort,
 } from './ui.js';
+import { CityViz } from './viz/city-viz.js';
+import { EventBridge } from './viz/event-bridge.js';
 
 // MIDI channel map: Drums=9(ch10), Bass=0(ch1), Melody=1(ch2), Harmony=2(ch3)
 const CHANNEL_MAP = [9, 0, 1, 2];
@@ -97,6 +99,10 @@ let clockPort = null; // dedicated MIDI input port for clock/sync messages
 let seedKnob = null;
 let swingKnob = null;
 
+// 3D visualization
+let cityViz = null;
+let eventBridge = null;
+
 // --- Note routing callbacks ---
 
 function handleNoteOn(note, velocity) {
@@ -104,6 +110,7 @@ function handleNoteOn(note, velocity) {
   analyzer.recordNote(note, velocity, performance.now());
   midi.sendNoteOn(USER_CHANNEL, note, velocity);
   if (listenPhaseActive) listenPlayerNoteCount++;
+  if (eventBridge) eventBridge.onPlayerNote(note, velocity);
 }
 
 function handleNoteOff(note) {
@@ -135,6 +142,7 @@ function applyDirectorResponse(response) {
 
   if (response.musical_intent) setIntent(response.musical_intent);
   if (response.suggestion) setSuggestion(response.suggestion);
+  if (eventBridge) eventBridge.onDirectorResponse(response);
 }
 
 /** Send a text command to the director. */
@@ -567,6 +575,14 @@ async function main() {
     document.getElementById('btn-voice').style.display = 'none';
   }
 
+  // Init 3D visualization
+  const vizCanvas = document.getElementById('viz-canvas');
+  if (vizCanvas) {
+    cityViz = new CityViz(vizCanvas);
+    eventBridge = new EventBridge(cityViz);
+    cityViz.start();
+  }
+
   // --- Wire UI events ---
 
   document.getElementById('midi-port').addEventListener('change', (e) => {
@@ -601,6 +617,12 @@ async function main() {
     if (syncMode === 'external' || syncMode === 'auto') {
       // Show clock port selector so user can pick the DAW's MIDI source
       showClockPort(true);
+      // Auto-select first clock port if none selected yet
+      const clockSelect = document.getElementById('midi-clock-port');
+      if (!clockPort && clockSelect.options.length > 1) {
+        clockSelect.selectedIndex = 1;
+        selectClockPort(clockSelect.value);
+      }
       if (syncMode === 'external') {
         midiClock.enable();
         setSyncIndicator('waiting');
@@ -730,6 +752,7 @@ function stopPlayback() {
   updatePlayhead(-1);
   setSyncIndicator('off');
   resetListenState();
+  if (cityViz) cityViz.reset();
   setStatus('Stopped');
 
   // Restore BPM input editability
@@ -758,6 +781,9 @@ function onClockTick() {
       midi.scheduleNoteOff(ev.channel, ev.note, durationMs);
     }
   }
+
+  // Forward note events to viz
+  if (eventBridge) eventBridge.onTick(events, step, barCount);
 
   // Update playhead
   updatePlayhead(step);
@@ -798,6 +824,9 @@ function onClockTick() {
     // --- Reactive 1-bar analysis: ducking + fast scale ---
     const barMs = 4 * 60000 / currentBpm;
     const reactive = analyzer.analyzeWindow(barMs);
+
+    // Update viz energy from reactive metrics
+    if (eventBridge) eventBridge.onBarBoundary(barCount, reactive);
 
     // Melody ducking
     let shouldDuck = false;
