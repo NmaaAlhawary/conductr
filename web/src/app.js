@@ -13,7 +13,7 @@ import { PerformanceAnalyzer } from './performance-analyzer.js';
 import { ParamInterpolator } from './param-interpolator.js';
 import { MusicalDirector } from './musical-director.js';
 import { fallbackDirector } from './fallback-director.js';
-import { getScaleMask } from './scale-map.js';
+import { getScaleMask, NOTE_NAMES } from './scale-map.js';
 import {
   initUI, updateGrid, updatePlayhead, setStatus, populatePorts, enableTransport,
   populateInputPorts, setIntent, setSuggestion, setLockState, setInputMode,
@@ -55,6 +55,22 @@ let externalClockActive = false;
 // Track mute state: [drums, bass, melody, harmony]
 let trackMute = [false, false, false, false];
 
+// Melody ducking state
+let melodyDucked = false;
+let duckGraceBars = 0;
+
+// Listen-first (lead-in) state
+let leadInBars = 2;
+let listenPhaseActive = false;
+let listenBarsElapsed = 0;
+let listenPlayerNoteCount = 0;
+let stagedEntryPhase = 0; // 0=inactive, 1=drums only, 2=drums+bass, 3+=all
+
+// Reactive energy detection state
+let previousBarAnalysis = null;
+let barsSinceReactiveCall = 999;
+const REACTIVE_COOLDOWN_BARS = 2;
+
 let inputPads = null;
 let midiInput = null;
 let inputVoice = null;
@@ -67,9 +83,11 @@ function handleNoteOn(note, velocity) {
   engine.feedNote(note, velocity);
   analyzer.recordNote(note, velocity, performance.now());
   midi.sendNoteOn(USER_CHANNEL, note, velocity);
+  if (listenPhaseActive) listenPlayerNoteCount++;
 }
 
 function handleNoteOff(note) {
+  analyzer.recordNoteOff(note);
   midi.sendNoteOff(USER_CHANNEL, note);
 }
 
@@ -105,6 +123,146 @@ async function sendCommand(text) {
 
   setDirectorStatus('');
   applyDirectorResponse(response);
+}
+
+// --- Listen-first helpers ---
+
+function initListenPhase() {
+  if (leadInBars <= 0) {
+    listenPhaseActive = false;
+    stagedEntryPhase = 0;
+    return;
+  }
+  listenPhaseActive = true;
+  listenBarsElapsed = 0;
+  listenPlayerNoteCount = 0;
+  stagedEntryPhase = 0;
+  setStatus('Listening 0/' + leadInBars);
+}
+
+function endListenPhase() {
+  listenPhaseActive = false;
+  stagedEntryPhase = 1; // start staged entry: drums first
+  setStatus('Playing');
+  showToast('Band entering...', 'info');
+  triggerListenEndDirectorCall();
+}
+
+function triggerListenEndDirectorCall() {
+  const metrics = analyzer.analyze();
+  const input = {
+    ...director.buildPerformanceInput(
+      metrics, interpolator.current, lastBarCount, barsSinceParamChange,
+    ),
+    context: 'listen_phase_complete',
+    listen_bars: leadInBars,
+    player_notes_during_listen: listenPlayerNoteCount,
+  };
+
+  setDirectorStatus('Thinking...');
+  director.getDirection(input).then((response) => {
+    setDirectorStatus('');
+    if (response) {
+      applyDirectorResponse(response);
+    } else {
+      const fb = fallbackDirector(metrics, interpolator.current);
+      applyDirectorResponse(fb);
+    }
+  }).catch(() => {
+    setDirectorStatus('');
+    const fb = fallbackDirector(analyzer.analyze(), interpolator.current);
+    applyDirectorResponse(fb);
+  });
+}
+
+/** Returns true if a track should be allowed to output MIDI during staged entry. */
+function isTrackAllowed(trackIdx) {
+  if (stagedEntryPhase === 0) return true; // no staged entry active
+  if (stagedEntryPhase >= 3) return true;  // all tracks allowed
+  if (stagedEntryPhase >= 1 && trackIdx === 0) return true; // drums
+  if (stagedEntryPhase >= 2 && trackIdx === 1) return true; // bass
+  return false;
+}
+
+function resetListenState() {
+  listenPhaseActive = false;
+  listenBarsElapsed = 0;
+  listenPlayerNoteCount = 0;
+  stagedEntryPhase = 0;
+  previousBarAnalysis = null;
+  barsSinceReactiveCall = 999;
+}
+
+// --- Reactive energy detection ---
+
+function detectSignificantChange(prev, curr) {
+  if (!prev || !curr) return null;
+  const deltas = {};
+  let significant = false;
+
+  // Velocity shift
+  const velDelta = curr.avg_velocity - prev.avg_velocity;
+  if (Math.abs(velDelta) > 30) {
+    deltas.velocity_shift = velDelta;
+    significant = true;
+  }
+
+  // Density shift
+  const densDelta = curr.notes_per_second - prev.notes_per_second;
+  if (Math.abs(densDelta) > 2) {
+    deltas.density_shift = densDelta;
+    significant = true;
+  }
+
+  // Key change (both need reasonable confidence)
+  if (prev.key_confidence > 0.3 && curr.key_confidence > 0.3) {
+    if (prev.detected_root !== curr.detected_root ||
+        prev.detected_scale !== curr.detected_scale) {
+      deltas.key_change = {
+        from: { root: prev.detected_root_name, scale: prev.detected_scale },
+        to: { root: curr.detected_root_name, scale: curr.detected_scale },
+      };
+      significant = true;
+    }
+  }
+
+  // Silence ↔ activity transition
+  const prevSilent = prev.silence_ratio > 0.8;
+  const currSilent = curr.silence_ratio > 0.8;
+  const prevActive = prev.silence_ratio < 0.4;
+  const currActive = curr.silence_ratio < 0.4;
+  if ((prevSilent && currActive) || (prevActive && currSilent)) {
+    deltas.activity_transition = prevSilent ? 'silence_to_active' : 'active_to_silence';
+    significant = true;
+  }
+
+  return significant ? deltas : null;
+}
+
+function reactiveDirectorCall(barCount, deltas) {
+  const metrics = analyzer.analyze();
+  const input = {
+    ...director.buildPerformanceInput(
+      metrics, interpolator.current, barCount, barsSinceParamChange,
+    ),
+    context: 'reactive_change',
+    significant_change: deltas,
+  };
+
+  setDirectorStatus('Reacting...');
+  director.getDirection(input).then((response) => {
+    setDirectorStatus('');
+    if (response) {
+      applyDirectorResponse(response);
+    } else {
+      const fb = fallbackDirector(metrics, interpolator.current, deltas);
+      applyDirectorResponse(fb);
+    }
+  }).catch(() => {
+    setDirectorStatus('');
+    const fb = fallbackDirector(analyzer.analyze(), interpolator.current, deltas);
+    applyDirectorResponse(fb);
+  });
 }
 
 /** Automatic performance-to-director call (every 4 bars). */
@@ -188,7 +346,8 @@ function onExternalStart() {
   playing = true;
   lastBarCount = 0;
   barsSinceParamChange = 0;
-  setStatus('Playing (ext)');
+  initListenPhase();
+  if (!listenPhaseActive) setStatus('Playing (ext)');
 }
 
 function onExternalStop() {
@@ -197,6 +356,7 @@ function onExternalStop() {
   externalClockActive = false;
   updatePlayhead(-1);
   playing = false;
+  resetListenState();
   if (syncMode === 'auto') {
     setSyncIndicator('waiting');
   }
@@ -236,7 +396,8 @@ function onExternalClockDetected() {
     playing = true;
     lastBarCount = 0;
     barsSinceParamChange = 0;
-    setStatus('Playing (ext)');
+    initListenPhase();
+    if (!listenPhaseActive) setStatus('Playing (ext)');
   }
 
   if (syncMode === 'auto') {
@@ -427,6 +588,12 @@ async function main() {
     engine.setSwing(value);
   });
 
+  // Lead-in bars
+  document.getElementById('input-leadin').addEventListener('change', (e) => {
+    leadInBars = Math.max(0, Math.min(8, parseInt(e.target.value) || 0));
+    e.target.value = leadInBars;
+  });
+
   // Lock button
   document.getElementById('btn-lock').addEventListener('click', () => {
     locked = !locked;
@@ -500,7 +667,8 @@ function startPlayback() {
     startInternalClock();
     playing = true;
     setSyncIndicator('internal');
-    setStatus('Playing');
+    initListenPhase();
+    if (!listenPhaseActive) setStatus('Playing');
     return;
   }
 
@@ -509,7 +677,8 @@ function startPlayback() {
   startInternalClock();
   playing = true;
   setSyncIndicator('internal');
-  setStatus('Playing');
+  initListenPhase();
+  if (!listenPhaseActive) setStatus('Playing');
 }
 
 function stopPlayback() {
@@ -524,6 +693,7 @@ function stopPlayback() {
   midi.allNotesOff();
   updatePlayhead(-1);
   setSyncIndicator('off');
+  resetListenState();
   setStatus('Stopped');
 
   // Restore BPM input editability
@@ -538,15 +708,19 @@ function onClockTick() {
   // Convert step duration to ms: one 16th note = 60000 / bpm / 4
   const stepMs = 60000 / currentBpm / 4;
 
-  // Send MIDI for each event, respecting track mute
-  for (const ev of events) {
-    // Map channel to track index for mute check
-    const trackIdx = CHANNEL_MAP.indexOf(ev.channel);
-    if (trackIdx !== -1 && trackMute[trackIdx]) continue;
+  // Send MIDI for each event, respecting track mute + listen/staged entry
+  if (!listenPhaseActive) {
+    for (const ev of events) {
+      // Map channel to track index for mute check
+      const trackIdx = CHANNEL_MAP.indexOf(ev.channel);
+      if (trackIdx === 2 && melodyDucked) continue;
+      if (trackIdx !== -1 && trackMute[trackIdx]) continue;
+      if (trackIdx !== -1 && !isTrackAllowed(trackIdx)) continue;
 
-    midi.sendNoteOn(ev.channel, ev.note, ev.velocity);
-    const durationMs = Math.max(ev.duration * stepMs, stepMs * 0.8);
-    midi.scheduleNoteOff(ev.channel, ev.note, durationMs);
+      midi.sendNoteOn(ev.channel, ev.note, ev.velocity);
+      const durationMs = Math.max(ev.duration * stepMs, stepMs * 0.8);
+      midi.scheduleNoteOff(ev.channel, ev.note, durationMs);
+    }
   }
 
   // Update playhead
@@ -562,10 +736,84 @@ function onClockTick() {
   if (barCount !== lastBarCount) {
     lastBarCount = barCount;
     barsSinceParamChange++;
+    barsSinceReactiveCall++;
     refreshAllGrids();
 
-    // Every 4 bars: send performance data to director
-    if (barCount % 4 === 0) {
+    // --- Listen phase bar counting ---
+    if (listenPhaseActive) {
+      listenBarsElapsed++;
+      if (listenBarsElapsed >= leadInBars && listenPlayerNoteCount > 0) {
+        endListenPhase();
+      } else if (listenBarsElapsed >= leadInBars) {
+        setStatus('Waiting for you to play...');
+      } else {
+        setStatus('Listening ' + listenBarsElapsed + '/' + leadInBars);
+      }
+    }
+
+    // --- Staged entry progression ---
+    if (!listenPhaseActive && stagedEntryPhase > 0 && stagedEntryPhase < 3) {
+      stagedEntryPhase++;
+      if (stagedEntryPhase >= 3) {
+        showToast('Full band in', 'info');
+      }
+    }
+
+    // --- Reactive 1-bar analysis: ducking + fast scale ---
+    const barMs = 4 * 60000 / currentBpm;
+    const reactive = analyzer.analyzeWindow(barMs);
+
+    // Melody ducking
+    let shouldDuck = false;
+    if (reactive.notes_per_second > 4) {
+      shouldDuck = true;
+    }
+    if (reactive.max_hold_ms > barMs && reactive.notes_per_second < 2) {
+      shouldDuck = true;
+    }
+
+    if (shouldDuck) {
+      if (!melodyDucked) {
+        const reason = reactive.notes_per_second > 4
+          ? "Melody ducked — you're soloing"
+          : "Melody ducked — following your sustain";
+        setIntent(reason);
+      }
+      melodyDucked = true;
+      duckGraceBars = 0;
+    } else if (melodyDucked) {
+      duckGraceBars++;
+      if (duckGraceBars >= 2) {
+        melodyDucked = false;
+        duckGraceBars = 0;
+        setIntent('Melody back');
+      }
+    }
+
+    // Fast scale update (every bar, stricter confidence than 4-bar director)
+    if (reactive.key_confidence > 0.5 && reactive.detected_scale) {
+      const currentScale = interpolator.current.scale;
+      if (reactive.detected_scale !== currentScale ||
+          reactive.detected_root !== currentRoot) {
+        const mask = getScaleMask(reactive.detected_scale);
+        if (mask !== undefined) {
+          currentRoot = reactive.detected_root;
+          engine.setScale(currentRoot, mask);
+          const rootName = NOTE_NAMES[currentRoot];
+          showToast(`Following your key — ${rootName} ${reactive.detected_scale}`, 'info');
+        }
+      }
+    }
+
+    // --- Reactive energy/progression detection ---
+    const deltas = detectSignificantChange(previousBarAnalysis, reactive);
+    previousBarAnalysis = reactive;
+
+    if (deltas && barsSinceReactiveCall >= REACTIVE_COOLDOWN_BARS) {
+      barsSinceReactiveCall = 0;
+      reactiveDirectorCall(barCount, deltas);
+    } else if (barCount % 4 === 0) {
+      // Regular 4-bar director call
       autoDirectorCall(barCount);
     }
   }

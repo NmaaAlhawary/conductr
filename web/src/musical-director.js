@@ -42,6 +42,13 @@ YOUR OUTPUT must be valid JSON with this structure:
   "suggestion": "Optional suggestion for the performer"
 }
 
+SPECIAL CONTEXTS:
+Some performance_update messages include a "context" field:
+
+- context: "listen_phase_complete" — The band is entering after a listen-first warm-up phase. The performer has been playing alone for a few bars. Match their established groove, energy, and key. Start supportively — don't overpower. The message includes "listen_bars" and "player_notes_during_listen" to help you gauge how much material the player established.
+
+- context: "reactive_change" with "significant_change" — The performer just made a sudden shift (big velocity change, density change, key change, or silence↔activity transition). Respond proportionally and quickly — this is why you were called early instead of waiting for the regular 4-bar cycle. The "significant_change" object describes what changed (velocity_shift, density_shift, key_change, activity_transition).
+
 RULES:
 - Changes should be MUSICAL — don't make random jumps. Think like a seasoned session musician.
 - Match the performer's energy. If they're playing soft, don't blast full density.
@@ -49,6 +56,8 @@ RULES:
 - Use track_mute strategically for arranging (e.g., drop melody to feature the bass solo).
 - The "suggestion" field is optional — use it to suggest musical ideas to the performer (e.g., "Try playing sustained chords — I'll open up the melody"). Only suggest when you have a genuinely interesting musical idea.
 - Prefer gradual transitions for energy changes, immediate for genre/feel shifts.
+- For reactive_change contexts, prefer "immediate" or "gradual_2bars" transitions — the performer expects a fast response.
+- For listen_phase_complete contexts, use "gradual_2bars" — ease the band in gently.
 - You ONLY output JSON. No markdown, no explanation outside the JSON.`;
 
 export class MusicalDirector {
