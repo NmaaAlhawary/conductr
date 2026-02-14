@@ -82,9 +82,30 @@ header h1 {
   width: 70px;
 }
 
-#transport input[type='range'] {
-  width: 80px;
-  accent-color: #e94560;
+/* Knob containers */
+.knob-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  user-select: none;
+}
+
+.knob-container svg {
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.knob-label {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  color: #888;
+}
+
+.knob-display {
+  font-size: 0.75rem;
+  color: #e0e0e0;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Lock button */

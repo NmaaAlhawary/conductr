@@ -14,6 +14,7 @@ import { ParamInterpolator } from './param-interpolator.js';
 import { MusicalDirector } from './musical-director.js';
 import { fallbackDirector } from './fallback-director.js';
 import { getScaleMask, NOTE_NAMES } from './scale-map.js';
+import { ArcKnob } from './knob.js';
 import {
   initUI, updateGrid, updatePlayhead, setStatus, populatePorts, enableTransport,
   populateInputPorts, setIntent, setSuggestion, setLockState, setInputMode,
@@ -25,6 +26,23 @@ import {
 // MIDI channel map: Drums=9(ch10), Bass=0(ch1), Melody=1(ch2), Harmony=2(ch3)
 const CHANNEL_MAP = [9, 0, 1, 2];
 const USER_CHANNEL = 4; // ch5 for user input echo
+
+// MIDI CC assignments
+const CC_SEED = 19;
+const CC_SWING = 16;
+
+// 128 preset seeds via xorshift32 from fixed state
+const PRESET_SEEDS = (() => {
+  const seeds = [];
+  let s = 0x12345678;
+  for (let i = 0; i < 128; i++) {
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    seeds.push(s >>> 0);
+  }
+  return seeds;
+})();
 
 // Transition name → interpolation steps
 const TRANSITION_STEPS = {
@@ -76,6 +94,8 @@ let midiInput = null;
 let inputVoice = null;
 let midiClock = null;
 let clockPort = null; // dedicated MIDI input port for clock/sync messages
+let seedKnob = null;
+let swingKnob = null;
 
 // --- Note routing callbacks ---
 
@@ -89,6 +109,18 @@ function handleNoteOn(note, velocity) {
 function handleNoteOff(note) {
   analyzer.recordNoteOff(note);
   midi.sendNoteOff(USER_CHANNEL, note);
+}
+
+function handleControlChange(cc, value) {
+  if (cc === CC_SEED && seedKnob) {
+    seedKnob.setValue(value);
+    engine.setSeed(PRESET_SEEDS[value]);
+    engine.regenerate(0x0F);
+    if (!playing) refreshAllGrids();
+  } else if (cc === CC_SWING && swingKnob) {
+    swingKnob.setValue(value);
+    engine.setSwing(value);
+  }
 }
 
 // --- Director helpers ---
@@ -442,8 +474,7 @@ async function main() {
 
   // Init engine (WASM)
   try {
-    const seed = parseInt(document.getElementById('input-seed').value) || 42;
-    await engine.init(seed);
+    await engine.init(PRESET_SEEDS[0]);
     setStatus('Ready');
     enableTransport(true);
   } catch (err) {
@@ -455,6 +486,23 @@ async function main() {
 
   // Refresh grid with initial patterns
   refreshAllGrids();
+
+  // Init knobs
+  seedKnob = new ArcKnob({
+    label: 'Seed', min: 0, max: 127, value: 0,
+    onChange(val) {
+      engine.setSeed(PRESET_SEEDS[val]);
+      engine.regenerate(0x0F);
+      if (!playing) refreshAllGrids();
+    },
+  });
+  document.getElementById('knob-seed').appendChild(seedKnob.render());
+
+  swingKnob = new ArcKnob({
+    label: 'Swing', min: 0, max: 127, value: 0,
+    onChange(val) { engine.setSwing(val); },
+  });
+  document.getElementById('knob-swing').appendChild(swingKnob.render());
 
   // Init input pads
   inputPads = new InputPads({ onNoteOn: handleNoteOn, onNoteOff: handleNoteOff });
@@ -477,6 +525,7 @@ async function main() {
   midiInput = new MidiInput({
     onNoteOn: handleNoteOn,
     onNoteOff: handleNoteOff,
+    onControlChange: handleControlChange,
   });
   if (midi.access) {
     midiInput.init(midi.access);
@@ -573,19 +622,6 @@ async function main() {
     if (clockWorker) {
       clockWorker.postMessage({ type: 'setBpm', bpm: currentBpm });
     }
-  });
-
-  document.getElementById('input-seed').addEventListener('change', (e) => {
-    const seed = parseInt(e.target.value) || 42;
-    engine.setSeed(seed);
-    engine.regenerate(0x0F);
-    if (!playing) refreshAllGrids();
-  });
-
-  // Swing slider
-  document.getElementById('input-swing').addEventListener('input', (e) => {
-    const value = parseInt(e.target.value) || 0;
-    engine.setSwing(value);
   });
 
   // Lead-in bars
@@ -867,6 +903,7 @@ function applyParamsToEngine(params) {
   // Swing
   if (params.swing !== undefined) {
     engine.setSwing(Math.round(params.swing));
+    if (swingKnob) swingKnob.setValue(Math.round(params.swing));
   }
 
   // Root

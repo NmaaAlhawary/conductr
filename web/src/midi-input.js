@@ -4,10 +4,11 @@
  */
 
 export class MidiInput {
-  constructor({ onNoteOn, onNoteOff, onRawMessage }) {
+  constructor({ onNoteOn, onNoteOff, onRawMessage, onControlChange }) {
     this._onNoteOn = onNoteOn;
     this._onNoteOff = onNoteOff;
     this._onRawMessage = onRawMessage || null;
+    this._onControlChange = onControlChange || null;
     this._access = null;
     this._port = null;
     this._enabled = true;
@@ -52,15 +53,18 @@ export class MidiInput {
     if (this._onRawMessage) this._onRawMessage(e);
 
     if (!this._enabled) return;
-    const [status, note, velocity] = e.data;
+    const [status, data1, data2] = e.data;
     const msgType = status & 0xF0;
 
-    if (msgType === 0x90 && velocity > 0) {
+    if (msgType === 0x90 && data2 > 0) {
       // Note On
-      this._onNoteOn(note, velocity);
-    } else if (msgType === 0x80 || (msgType === 0x90 && velocity === 0)) {
+      this._onNoteOn(data1, data2);
+    } else if (msgType === 0x80 || (msgType === 0x90 && data2 === 0)) {
       // Note Off
-      this._onNoteOff(note);
+      this._onNoteOff(data1);
+    } else if (msgType === 0xB0 && this._onControlChange) {
+      // Control Change
+      this._onControlChange(data1, data2);
     }
   }
 
