@@ -3,21 +3,30 @@
  * Handles port selection, note-on/off sending, and scheduled note-offs.
  */
 
+import { BuiltinSynth, BUILTIN_SYNTH_ID } from './builtin-synth.js';
+
 export class MidiOutput {
   constructor() {
     this._access = null;
     this._port = null;
+    this._synth = new BuiltinSynth();
     this._pendingOffs = []; // { timeoutId, channel, note }
   }
 
   /** Request MIDI access and return array of { id, name } for output ports. */
   async init() {
-    this._access = await navigator.requestMIDIAccess();
+    try {
+      this._access = await navigator.requestMIDIAccess();
+    } catch (err) {
+      // The built-in synth still works without Web MIDI.
+      console.warn('Web MIDI unavailable, using built-in sound only:', err);
+    }
     return this.getPorts();
   }
 
   getPorts() {
-    const ports = [];
+    const ports = [{ id: BUILTIN_SYNTH_ID, name: 'Built-in sound' }];
+    if (!this._access) return ports;
     for (const [id, port] of this._access.outputs) {
       ports.push({ id, name: port.name });
     }
@@ -30,7 +39,10 @@ export class MidiOutput {
   }
 
   selectPort(id) {
-    this._port = this._access.outputs.get(id) || null;
+    this.allNotesOff();
+    this._port = id === BUILTIN_SYNTH_ID
+      ? this._synth
+      : this._access?.outputs.get(id) || null;
   }
 
   sendNoteOn(channel, note, velocity) {

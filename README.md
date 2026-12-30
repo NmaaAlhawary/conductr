@@ -4,6 +4,8 @@
 
 Conductr is a browser-based instrument that generates four tracks of real-time MIDI output (drums, bass, melody, harmony), driven by your playing and shaped by a Claude Opus 4.6 AI musical director. Say "make it funky" and the arrangement changes. Play softly and the band pulls back. No audio synthesis — connect to any DAW or synth via Web MIDI.
 
+> **About this fork:** [nanassound/conductr](https://github.com/nanassound/conductr) with a built-in sampled band (piano, guitar, bass, strings, drums), so it is audible without a DAW or MIDI setup. Try it at **https://nmaaalhawary.github.io/conductr/**. The hosted version uses the rule-based director, not Opus. Sample sources and licenses: [CREDITS.md](web/public/samples/CREDITS.md).
+
 ## How It Works
 
 Conductr operates on three timescales simultaneously:
