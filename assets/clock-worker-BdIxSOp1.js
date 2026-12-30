@@ -1,0 +1,1 @@
+let e=null;self.onmessage=l=>{const{type:a,bpm:s}=l.data;switch(a){case"start":{e!==null&&clearInterval(e);const t=6e4/s/4;e=setInterval(()=>{self.postMessage({type:"tick"})},t);break}case"stop":{e!==null&&(clearInterval(e),e=null);break}case"setBpm":{if(e!==null){clearInterval(e);const t=6e4/s/4;e=setInterval(()=>{self.postMessage({type:"tick"})},t)}break}}};
